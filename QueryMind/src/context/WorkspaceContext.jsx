@@ -22,8 +22,67 @@ export const WorkspaceProvider = ({ children }) => {
     localStorage.setItem("queryHistory", JSON.stringify(history));
   }, [history]);
 
-  // Add a query to history
+  // Add new workspace
+  const addWorkspace = (workspace) => {
+    const exists = workspaces.find((ws) => ws.name === workspace.name);
+    if (exists) return;
+
+    const newWorkspace = {
+      id: Date.now(),
+      name: workspace.name,
+      status: "pending",
+    };
+
+    setWorkspaces((prev) => [...prev, newWorkspace]);
+    setCurrentWorkspace(newWorkspace);
+  };
+
+  // Update workspace status
+  const updateWorkspaceStatus = (id, status, extra = {}) => {
+    setWorkspaces((prev) =>
+      prev.map((ws) => {
+        if (ws.id === id) {
+          const updated = { ...ws, status, ...extra };
+          if (currentWorkspace?.id === id) setCurrentWorkspace(updated);
+          return updated;
+        }
+        return ws;
+      })
+    );
+  };
+
+  const deleteWorkspace = (workspaceId) => {
+  setWorkspaces((prev) => {
+    const updated = prev.filter((ws) => ws.id !== workspaceId);
+
+    // If deleting current workspace → switch to first remaining
+    if (currentWorkspace?.id === workspaceId) {
+      setCurrentWorkspace(updated[0] || null);
+    }
+
+    return updated;
+  });
+
+  // Also remove its history
+  setHistory((prev) =>
+    prev.filter((item) => item.workspaceId !== workspaceId)
+  );
+};
+
+
+  // Add query to history
   const addHistory = (question, sql) => {
+  if (!currentWorkspace) return;
+
+  setHistory((prev) => {
+    const exists = prev.find(
+      (h) =>
+        h.workspaceId === currentWorkspace.id &&
+        h.question === question
+    );
+
+    if (exists) return prev;
+
     const newEntry = {
       id: Date.now(),
       question,
@@ -31,8 +90,11 @@ export const WorkspaceProvider = ({ children }) => {
       workspaceId: currentWorkspace.id,
       timestamp: new Date().toISOString(),
     };
-    setHistory([newEntry, ...history]);
-  };
+
+    return [newEntry, ...prev];
+  });
+};
+
 
   return (
     <WorkspaceContext.Provider
@@ -42,6 +104,9 @@ export const WorkspaceProvider = ({ children }) => {
         setCurrentWorkspace,
         history,
         addHistory,
+        addWorkspace,
+        updateWorkspaceStatus,
+        deleteWorkspace,
       }}
     >
       {children}

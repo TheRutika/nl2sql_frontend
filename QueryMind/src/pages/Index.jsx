@@ -1,74 +1,87 @@
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { Database, Sparkles, Zap, Shield, ArrowRight, Code2, Brain } from "lucide-react";
+import {
+  Database,
+  Sparkles,
+  Zap,
+  Shield,
+  ArrowRight,
+  Code2,
+  Brain,
+} from "lucide-react";
+import { getCurrentUser } from "@/lib/auth";
 
 const Index = () => {
   const navigate = useNavigate();
+  const user = getCurrentUser();
+
+  const handleStart = () => {
+    if (user) {
+      navigate("/workspace");
+    } else {
+      navigate("/auth");
+    }
+  };
 
   const features = [
     {
       icon: Sparkles,
-      title: "Natural Language Processing",
-      description: "Ask questions in plain English and get SQL queries instantly",
+      title: "Natural Language to SQL",
+      description:
+        "Convert plain English queries into structured SQL commands instantly.",
     },
     {
       icon: Zap,
-      title: "Multiple Database Support",
-      description: "Works with MySQL, PostgreSQL, SQLite, and more",
+      title: "Multi-Database Support",
+      description:
+        "Compatible with MySQL, PostgreSQL, SQLite and scalable database systems.",
     },
     {
       icon: Shield,
       title: "Query Validation",
-      description: "Automatic syntax checking and optimization suggestions",
+      description:
+        "Prevents unsafe or destructive queries using built-in validation logic.",
     },
     {
       icon: Code2,
       title: "Smart Suggestions",
-      description: "Get intelligent query recommendations as you type",
+      description:
+        "Provides contextual query recommendations to improve efficiency.",
     },
     {
       icon: Brain,
-      title: "AI-Powered Learning",
-      description: "Improves accuracy with every query you make",
+      title: "AI-Assisted Optimization",
+      description:
+        "Enhances query structure and suggests performance improvements.",
     },
     {
       icon: Database,
-      title: "Query History",
-      description: "Access and reuse your previous queries anytime",
+      title: "Workspace-Based History",
+      description:
+        "Maintain structured query history across multiple workspaces.",
     },
   ];
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4 relative overflow-hidden">
-      {/* Animated background */}
+
+      {/* Background Effects */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <motion.div
           className="absolute top-1/4 left-1/4 w-96 h-96 rounded-full bg-primary/20 blur-3xl"
-          animate={{
-            scale: [1, 1.3, 1],
-            x: [0, 50, 0],
-            y: [0, 30, 0],
-          }}
-          transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
-        />
-        <motion.div
-          className="absolute bottom-1/4 right-1/4 w-96 h-96 rounded-full bg-accent/20 blur-3xl"
-          animate={{
-            scale: [1.3, 1, 1.3],
-            x: [0, -50, 0],
-            y: [0, -30, 0],
-          }}
-          transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
+          animate={{ scale: [1, 1.2, 1] }}
+          transition={{ duration: 8, repeat: Infinity }}
         />
       </div>
 
       <div className="text-center max-w-6xl relative z-10">
-        {/* Logo / Icon */}
+
+        {/* Logo */}
         <motion.div
-          initial={{ scale: 0, rotate: -180 }}
-          animate={{ scale: 1, rotate: 0 }}
-          transition={{ duration: 0.8, type: "spring" }}
+          initial={{ scale: 0 }}
+          animate={{ scale: 1 }}
+          transition={{ duration: 0.6 }}
           className="inline-flex items-center gap-3 mb-6"
         >
           <div className="p-4 rounded-2xl glass-strong glow">
@@ -80,84 +93,76 @@ const Index = () => {
         <motion.h1
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2, duration: 0.8 }}
-          className="mb-6 text-6xl md:text-7xl font-extrabold gradient-text leading-tight"
+          transition={{ delay: 0.2 }}
+          className="mb-6 text-6xl md:text-7xl font-extrabold gradient-text"
         >
           QueryMind
         </motion.h1>
 
         {/* Subtitle */}
         <motion.p
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4, duration: 0.8 }}
-          className="text-xl md:text-2xl text-muted-foreground mb-12 max-w-3xl mx-auto leading-relaxed"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.4 }}
+          className="text-xl md:text-2xl text-muted-foreground mb-12 max-w-3xl mx-auto"
         >
-          Transform natural language into powerful SQL queries with AI-powered intelligence.
-          <br />
-          <span className="text-primary font-semibold">Ask, Generate, Execute.</span>
+          An AI-powered Natural Language to SQL Translation System 
+          designed for efficient database interaction and query management.
         </motion.p>
 
-        {/* CTA Button */}
+        {/* CTA */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.6, duration: 0.8 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.6 }}
           className="mb-16"
         >
           <Button
-            onClick={() => navigate("/auth")}
-            className="bg-gradient-to-r from-primary via-accent to-primary bg-size-200 bg-pos-0 hover:bg-pos-100 transition-all duration-500 text-primary-foreground px-8 py-6 text-lg font-semibold rounded-xl glow group"
+            onClick={handleStart}
+            className="px-8 py-6 text-lg font-semibold rounded-xl glow group"
           >
-            Get Started
+            {user ? "Go to Workspace" : "Get Started"}
             <ArrowRight className="ml-2 h-5 w-5 group-hover:translate-x-1 transition-transform" />
           </Button>
         </motion.div>
 
-        {/* Features Grid */}
+        {/* Features */}
         <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.8, duration: 0.8 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.8 }}
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-5xl mx-auto"
         >
           {features.map((feature, index) => (
             <motion.div
               key={feature.title}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.8 + index * 0.1, duration: 0.6 }}
-              whileHover={{ scale: 1.05, y: -5 }}
-              className="glass p-6 rounded-2xl border border-border/50 hover:border-primary/50 transition-all cursor-pointer group"
+              whileHover={{ scale: 1.03 }}
+              transition={{ duration: 0.3 }}
+              className="glass p-6 rounded-2xl border border-border/50 hover:border-primary/50 transition-all"
             >
-              <div className="p-3 rounded-xl bg-primary/10 w-fit mb-4 group-hover:bg-primary/20 transition-colors">
+              <div className="p-3 rounded-xl bg-primary/10 w-fit mb-4">
                 <feature.icon className="h-6 w-6 text-primary" />
               </div>
-              <h3 className="text-lg font-semibold text-foreground mb-2">
+              <h3 className="text-lg font-semibold mb-2">
                 {feature.title}
               </h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">
+              <p className="text-sm text-muted-foreground">
                 {feature.description}
               </p>
             </motion.div>
           ))}
         </motion.div>
 
-        {/* Bottom CTA */}
+        {/* Footer CTA */}
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 1.4, duration: 0.8 }}
+          transition={{ delay: 1 }}
           className="mt-16 text-muted-foreground"
         >
-          Ready to revolutionize your database queries?{" "}
-          <button
-            onClick={() => navigate("/auth")}
-            className="text-primary font-semibold hover:underline"
-          >
-            Start for free →
-          </button>
+          Developed as a structured AI-assisted database query management system.
         </motion.p>
+
       </div>
     </div>
   );

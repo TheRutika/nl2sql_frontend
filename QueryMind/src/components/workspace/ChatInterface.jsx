@@ -1,18 +1,26 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect } from "react";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Card } from "@/components/ui/card";
-
-import { Send, Sparkles, Database } from "lucide-react";
+import { Send } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext.jsx";
 
-export function ChatInterface() {
+export function ChatInterface({ initialQuery }) {
   const { currentWorkspace, addHistory } = useWorkspace();
   const [query, setQuery] = useState("");
   const [generatedSQL, setGeneratedSQL] = useState("");
   const [results, setResults] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editedSQL, setEditedSQL] = useState("");
+
+
+  const formatSQL = (sql) => {
+    return sql
+      .replace(/\b(FROM|WHERE|SELECT|AND|OR|ORDER BY|GROUP BY|LIMIT|INSERT INTO|VALUES|UPDATE|SET|DELETE)\b/gi, "\n$1")
+      .replace(/,/g, ",\n");
+  };
 
   const handleGenerate = () => {
     if (!query.trim()) return;
@@ -28,14 +36,25 @@ export function ChatInterface() {
       ];
 
       setGeneratedSQL(mockSQL);
+      setEditedSQL(mockSQL);
       setResults(mockResults);
       addHistory(query, mockSQL); // record to history
       setIsGenerating(false);
     }, 1000);
   };
 
+  useEffect(() => {
+  if (initialQuery) {
+    setQuery(initialQuery.question);
+    setGeneratedSQL(initialQuery.sql);
+    setResults([]); // optional clear results
+  }
+}, [initialQuery]);
+
+
   return (
     <div className="flex-1 flex flex-col gap-6 p-6">
+      {/* Query Input */}
       <Card className="glass-strong p-4">
         <Textarea
           value={query}
@@ -43,42 +62,95 @@ export function ChatInterface() {
           placeholder={`Ask a question for ${currentWorkspace.name}`}
           className="glass border-gray-600 focus:border-purple-500"
         />
-        <Button onClick={handleGenerate} className="mt-2">
+        <Button onClick={handleGenerate}  className="mt-2 w-auto px-4">
           {isGenerating ? "Generating..." : <><Send className="mr-2" /> Generate SQL</>}
         </Button>
       </Card>
 
-      {generatedSQL && (
-        <Card className="glass-strong p-4">
-          <div className="flex justify-between mb-2">
-            <h3 className="font-semibold text-white">Generated SQL</h3>
-            <span className="text-sm text-gray-400">{currentWorkspace.name}</span>
-          </div>
-          <pre className="bg-gray-900 p-3 rounded text-sm font-mono overflow-x-auto">{generatedSQL}</pre>
-          {results.length > 0 && (
-            <div className="mt-2 overflow-x-auto">
-              <table className="min-w-full text-sm text-white">
-                <thead>
-                  <tr>
-                    {Object.keys(results[0]).map((key) => (
-                      <th key={key} className="px-2 py-1 text-left">{key}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {results.map((row) => (
-                    <tr key={row.id} className="border-t border-gray-700">
-                      {Object.values(row).map((val, i) => (
-                        <td key={i} className="px-2 py-1">{val}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-      )}
+      {/* Generated SQL and Results */}
+       {generatedSQL && (
+  <Card className="glass-strong p-4 flex flex-col gap-4">
+    <div className="flex justify-between items-center">
+      <h3 className="font-semibold text-white text-lg">Generated SQL</h3>
+
+      <div className="flex gap-2">
+        {!isEditing ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsEditing(true)}
+          >
+            Edit
+          </Button>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              onClick={() => {
+                setGeneratedSQL(editedSQL);
+                setIsEditing(false);
+              }}
+            >
+              Save
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setEditedSQL(generatedSQL);
+                setIsEditing(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+
+    {/* SQL Display OR Edit Mode */}
+    {!isEditing ? (
+      <pre className="bg-gray-900 p-3 rounded text-sm font-mono overflow-x-auto whitespace-pre-wrap">
+        {formatSQL(generatedSQL)}
+      </pre>
+    ) : (
+      <Textarea
+        value={editedSQL}
+        onChange={(e) => setEditedSQL(e.target.value)}
+        className="bg-gray-900 font-mono text-sm"
+      />
+    )}
+
+    {/* Results Table */}
+    {results.length > 0 && (
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-sm text-white border-collapse">
+          <thead className="bg-gray-800">
+            <tr>
+              {Object.keys(results[0]).map((key) => (
+                <th key={key} className="px-3 py-2 text-left text-gray-300">
+                  {key}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-700">
+            {results.map((row) => (
+              <tr key={row.id}>
+                {Object.values(row).map((val, i) => (
+                  <td key={i} className="px-3 py-2">
+                    {val}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </Card>
+  )}
+
     </div>
   );
 }

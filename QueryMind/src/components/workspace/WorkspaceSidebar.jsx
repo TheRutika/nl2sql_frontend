@@ -1,25 +1,81 @@
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Database, PlusCircle, Settings, LogOut, CheckCircle, XCircle, Clock } from "lucide-react";
-import { toast } from "@/hooks/use-toast"; 
+import { Trash2 } from "lucide-react";
+import { Sidebar } from "@/components/ui/sidebar";
+import { Settings, LogOut, User } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { getCurrentUser} from "@/lib/auth"; // adjust if needed
+
+
+
+import {
+  Database,
+  PlusCircle,
+  CheckCircle,
+  XCircle,
+  Clock,
+} from "lucide-react";
+import { toast } from "@/hooks/use-toast";
 import { useWorkspace } from "@/context/WorkspaceContext.jsx";
+import WorkspaceModal from "@/components/workspace/WorkspaceModal.jsx";
+import { DatabaseConnectionModal } from "@/components/workspace/DatabaseConnectionModal.jsx";
 
-export default function WorkspaceSidebar() {
+// Dummy DB connection
+const connectToDB = async (config) => {
+  return new Promise((resolve, reject) => {
+    setTimeout(() => {
+      Math.random() < 0.9 ? resolve(true) : reject(new Error("Failed to connect"));
+    }, 1000);
+  });
+};
+
+export default function WorkspaceSidebar({selectedQuery, onSelectQuery }) {
   const navigate = useNavigate();
-  const { workspaces, currentWorkspace, setCurrentWorkspace, history } = useWorkspace();
+  const user = getCurrentUser();
 
-  const handleSignOut = () => {
-    localStorage.removeItem("token");
-    sessionStorage.removeItem("user");
-    toast({
-      title: "Signed Out",
-      description: "You have successfully signed out.",
-      duration: 2000,
-    });
-    setTimeout(() => navigate("/auth", { replace: true }), 300);
+  const {
+    workspaces,
+    currentWorkspace,
+    setCurrentWorkspace,
+    addWorkspace,
+    updateWorkspaceStatus,
+    deleteWorkspace,
+    history 
+  } = useWorkspace();
+
+  const [workspaceModalOpen, setWorkspaceModalOpen] = useState(false);
+  const [dbModalOpen, setDbModalOpen] = useState(false);
+  const [pendingWorkspaceId, setPendingWorkspaceId] = useState(null);
+
+  // Workspace created
+  const handleWorkspaceCreated = (newWorkspace) => {
+    addWorkspace(newWorkspace);
+    setPendingWorkspaceId(newWorkspace.id);
+    setDbModalOpen(true);
   };
 
-  const handleSelectWorkspace = (ws) => setCurrentWorkspace(ws);
+  // DB connected
+  const handleDbConnected = async (config) => {
+    if (!pendingWorkspaceId) return;
+
+    setDbModalOpen(false);
+    updateWorkspaceStatus(pendingWorkspaceId, "pending"); // show pending while connecting
+
+    try {
+      await connectToDB(config);
+
+      updateWorkspaceStatus(pendingWorkspaceId, "connected", { dbConfig: config });
+      toast({
+        title: "Connected!",
+        description: `Workspace is now ready.`,
+      });
+    } catch (err) {
+      updateWorkspaceStatus(pendingWorkspaceId, "failed");
+      toast({ title: "Connection Failed", description: err.message });
+    } finally {
+      setPendingWorkspaceId(null);
+    }
+  };
 
   const getStatusIcon = (status) => {
     if (status === "connected") return <CheckCircle className="h-4 w-4 text-green-500" />;
@@ -27,76 +83,156 @@ export default function WorkspaceSidebar() {
     return <Clock className="h-4 w-4 text-yellow-500" />;
   };
 
-  return (
-    <div className="h-full w-64 border-r bg-[#0F0F10] flex flex-col shadow-md text-white">
-      {/* Header */}
-      <div className="p-4 border-b border-gray-800 font-bold text-lg flex items-center gap-2 text-purple-400">
-        <Database className="h-5 w-5" /> QueryMind
-      </div>
+  const handleLogout = () => {
+  localStorage.removeItem("user"); // or token
+  toast({
+    title: "Logged out successfully",
+  });
+  navigate("/auth");
+};
 
-      {/* Workspaces */}
+
+return (
+  <Sidebar>
+    <div className="h-full flex flex-col border-r bg-[#0F0F10] text-white">
+
+      {/* Header */}
+     <div
+      className="p-4 border-b border-gray-800 font-bold text-lg flex items-center gap-2 text-purple-400 cursor-pointer hover:opacity-80 transition"
+      onClick={() => {
+        setCurrentWorkspace(null); // optional
+        navigate("/");
+      }}
+>
+  <Database className="h-5 w-5" />
+  QueryMind
+</div>
+
+
+      {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+
+        {/* Workspaces */}
         <div>
           <h3 className="text-xs uppercase text-gray-400 mb-2">Workspaces</h3>
           <div className="space-y-1">
             {workspaces.map((ws) => (
-              <Button
-                key={ws.id}
-                variant="ghost"
-                size="sm"
-                className={`w-full justify-between ${currentWorkspace.id === ws.id ? "bg-purple-600/20" : ""}`}
-                onClick={() => handleSelectWorkspace(ws)}
-              >
-                <div className="flex items-center gap-2">
-                  <Database className="h-4 w-4 text-gray-400" />
-                  {ws.name}
-                </div>
-                {getStatusIcon(ws.status)}
-              </Button>
+              <div key={ws.id} className="flex items-center justify-between group">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={`flex-1 justify-start ${
+                    currentWorkspace?.id === ws.id ? "bg-purple-600/20" : ""
+                  }`}
+                  onClick={() => setCurrentWorkspace(ws)}
+                >
+                  <div className="flex items-center gap-2">
+                    {getStatusIcon(ws.status)}
+                    {ws.name}
+                  </div>
+                </Button>
+
+                <Trash2
+                  className="h-4 w-4 text-gray-500 hover:text-red-500 cursor-pointer opacity-0 group-hover:opacity-100 transition"
+                  onClick={() => {
+                    if (confirm(`Delete workspace "${ws.name}"?`)) {
+                      deleteWorkspace(ws.id);
+                      toast({
+                        title: "Workspace Deleted",
+                        description: `${ws.name} has been removed.`,
+                      });
+                    }
+                  }}
+                />
+              </div>
             ))}
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start mt-2"
+              onClick={() => setWorkspaceModalOpen(true)}
+            >
+              <PlusCircle className="h-4 w-4 mr-2" /> Create Workspace
+            </Button>
           </div>
         </div>
-
-        <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => navigate("/workspaces/create")}>
-          <PlusCircle className="h-4 w-4 mr-2" /> Create Workspace
-        </Button>
 
         {/* History */}
         <div className="mt-6">
           <h3 className="text-xs uppercase text-gray-400 mb-2">History</h3>
           <div className="space-y-1 max-h-48 overflow-y-auto">
-            {history.length > 0 ? (
-              history.map((item) => (
-                <Button
-                  key={item.id}
-                  variant="ghost"
-                  size="sm"
-                  className="w-full justify-start text-sm text-gray-200 hover:text-white"
-                >
-                  {item.question}
-                </Button>
-              ))
+            {history.filter((h) => h.workspaceId === currentWorkspace?.id).length > 0 ? (
+              history
+                .filter((h) => h.workspaceId === currentWorkspace?.id)
+                .map((item) => (
+                  <Button
+                    key={item.id}
+                    variant="ghost"
+                    size="sm"
+                    className={`w-full justify-start text-sm transition ${
+                      selectedQuery?.id === item.id
+                        ? "bg-purple-600/30 text-white"
+                        : "text-gray-200 hover:text-white hover:bg-white/5"
+                    }`}
+                    onClick={() => onSelectQuery && onSelectQuery(item)}
+                  >
+                    {item.question || "Query"}
+                  </Button>
+                ))
             ) : (
-              <p className="text-sm text-gray-500">No history yet</p>
+              <p className="text-sm text-gray-500">History will be coming soon</p>
             )}
           </div>
         </div>
+
       </div>
 
-      {/* Footer */}
-      <div className="border-t border-gray-800 p-4 space-y-2">
-        <Button variant="ghost" size="sm" className="w-full justify-start">
-          <Settings className="h-4 w-4 mr-2" /> Settings
-        </Button>
+      {/* Bottom Profile Section */}
+      <div className="mt-auto border-t border-gray-800 p-4 space-y-2">
+        <div className="flex items-center gap-2 text-sm text-gray-300">
+          <User className="h-4 w-4" />
+          <span className="truncate">
+            {user?.name || "User"}
+          </span>
+        </div>
+
+        {/* <Button
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start text-gray-300 hover:text-white"
+          onClick={() => navigate("/profile")}
+        >
+          <Settings className="h-4 w-4 mr-2" />
+          Profile
+        </Button> */}
+
         <Button
           variant="ghost"
           size="sm"
-          className="w-full justify-start text-red-500 hover:text-red-600"
-          onClick={handleSignOut}
+          className="w-full justify-start text-red-400 hover:text-red-500"
+          onClick={handleLogout}
         >
-          <LogOut className="h-4 w-4 mr-2" /> Sign Out
+          <LogOut className="h-4 w-4 mr-2" />
+          Logout
         </Button>
       </div>
+
+      {/* Modals */}
+      <WorkspaceModal
+        open={workspaceModalOpen}
+        onClose={() => setWorkspaceModalOpen(false)}
+        onWorkspaceCreated={handleWorkspaceCreated}
+      />
+
+      <DatabaseConnectionModal
+        open={dbModalOpen}
+        onClose={() => setDbModalOpen(false)}
+        onConnect={handleDbConnected}
+      />
+
     </div>
-  );
+  </Sidebar>
+);
+
 }

@@ -1,4 +1,4 @@
-import { createRoot } from "react-dom/client.js";
+import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import "./index.css";
 import { WorkspaceProvider } from "./context/WorkspaceContext.jsx"; // import context

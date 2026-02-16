@@ -1,67 +1,113 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
-import  WorkspaceSidebar  from "@/components/workspace/WorkspaceSidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
+import WorkspaceSidebar from "@/components/workspace/WorkspaceSidebar";
 import { ChatInterface } from "@/components/workspace/ChatInterface";
 import { getCurrentUser } from "@/lib/auth";
-import { Database } from "lucide-react";
+import { DatabaseConnectionModal } from "@/components/workspace/DatabaseConnectionModal.jsx";
+import { Button } from "@/components/ui/button";
+import { useWorkspace } from "@/context/WorkspaceContext.jsx";
+import { toast } from "@/hooks/use-toast";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 
-export default function Workspace(){
+
+// Dummy async function to simulate DB connection
+const connectToDB = async (config) => {
+  return new Promise((resolve, reject) => {
+    setTimeout(() => {
+      Math.random() < 0.9 ? resolve(true) : reject(new Error("Failed to connect"));
+    }, 1000);
+  });
+};
+
+export default function Workspace() {
   const navigate = useNavigate();
   const [user, setUser] = useState(getCurrentUser());
-  const [history, setHistory] = useState([]);
+  // const [history, setHistory] = useState([]);
   const [selectedQuery, setSelectedQuery] = useState(null);
+  const [dbModalOpen, setDbModalOpen] = useState(false);
+
+  const { currentWorkspace, updateWorkspaceStatus } = useWorkspace();
 
   useEffect(() => {
-    if (!user) {
-      navigate("/auth");
-    }
+    if (!user) navigate("/auth");
   }, [user, navigate]);
 
   if (!user) return null;
 
-  // Add new query to history
-  const handleAddToHistory = ({ english, sql, db }) => {
-  setHistory((prev) => [
-    { id: Date.now(), english, sql, db },
-    ...prev,
-  ]);
-};
+  // Add query to history
+  // const handleAddToHistory = ({ english, sql, db }) => {
+  //   setHistory((prev) => [{ id: Date.now(), english, sql, db }, ...prev]);
+  // };
+
+  // Called when user clicks "Connect Database"
+  const handleDbConnected = async (config) => {
+    if (!currentWorkspace) return;
+
+    setDbModalOpen(false);
+    // Show pending status while connecting
+    updateWorkspaceStatus(currentWorkspace.id, "pending");
+
+    try {
+      await connectToDB(config);
+
+      // Update workspace to connected
+      updateWorkspaceStatus(currentWorkspace.id, "connected", { dbConfig: config });
+
+      toast({
+        title: "Connected!",
+        description: `${currentWorkspace.name} is now ready.`,
+      });
+    } catch (err) {
+      updateWorkspaceStatus(currentWorkspace.id, "failed");
+      toast({ title: "Connection Failed", description: err.message });
+    }
+  };
 
   return (
     <SidebarProvider>
       <div className="min-h-screen flex w-full">
-        {/* Sidebar with query history */}
         <WorkspaceSidebar 
-          history={history} 
-          onSelectQuery={setSelectedQuery} 
+        selectedQuery={selectedQuery}
+        onSelectQuery={(item) => setSelectedQuery(item)}
         />
 
         <div className="flex-1 flex flex-col">
-          <motion.header
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="h-16 border-b border-border/50 flex items-center px-6 gap-4 glass-strong backdrop-blur-xl sticky top-0 z-10"
-          >
-            <SidebarTrigger />
+          <motion.header className="flex items-center justify-between p-4 border-b">
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-primary/10">
-                <Database className="h-5 w-5 text-primary" />
-              </div>
-              <h1 className="font-bold text-xl gradient-text">QueryMind</h1>
+              <SidebarTrigger />
+              <h1 className="text-lg font-semibold">Workspace</h1>
             </div>
           </motion.header>
 
-          <main className="flex-1 overflow-hidden">
-            <ChatInterface 
-              onNewQuery={handleAddToHistory} 
-              initialQuery={selectedQuery}
-            />
+
+          <main className="flex-1 overflow-hidden p-4">
+            {currentWorkspace?.status === "connected" ? (
+              <ChatInterface
+                initialQuery={selectedQuery}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full space-y-3 text-gray-400">
+                <p>Workspace not connected to a database</p>
+                <Button
+                  onClick={() => setDbModalOpen(true)}
+                  className="bg-primary hover:bg-primary/90"
+                >
+                  Connect Database
+                </Button>
+              </div>
+            )}
           </main>
+
+          {/* Database Connection Modal */}
+          <DatabaseConnectionModal
+            open={dbModalOpen}
+            onClose={() => setDbModalOpen(false)}
+            onConnect={handleDbConnected}
+          />
         </div>
       </div>
     </SidebarProvider>
   );
-};
+}
