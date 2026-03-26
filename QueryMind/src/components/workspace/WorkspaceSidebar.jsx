@@ -20,13 +20,21 @@ import { useWorkspace } from "@/context/WorkspaceContext.jsx";
 import WorkspaceModal from "@/components/workspace/WorkspaceModal.jsx";
 import { DatabaseConnectionModal } from "@/components/workspace/DatabaseConnectionModal.jsx";
 
-// Dummy DB connection
-const connectToDB = async (config) => {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      Math.random() < 0.9 ? resolve(true) : reject(new Error("Failed to connect"));
-    }, 1000);
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
+
+// Calls the local Express API to connect and extract schema.
+const connectToDB = async (workspaceId, config) => {
+  const res = await fetch(`${API_BASE}/api/workspaces/connect`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workspaceId, ...config }),
   });
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(data?.error || "Failed to connect database");
+  }
+  return data;
 };
 
 export default function WorkspaceSidebar({selectedQuery, onSelectQuery }) {
@@ -62,16 +70,19 @@ export default function WorkspaceSidebar({selectedQuery, onSelectQuery }) {
     updateWorkspaceStatus(pendingWorkspaceId, "pending"); // show pending while connecting
 
     try {
-      await connectToDB(config);
+      const connected = await connectToDB(pendingWorkspaceId, config);
+      const { password, ...safeConfig } = config;
 
-      updateWorkspaceStatus(pendingWorkspaceId, "connected", { dbConfig: config });
+      updateWorkspaceStatus(pendingWorkspaceId, "connected", { dbConfig: safeConfig, schemaPreview: connected?.schemaPreview || "" });
       toast({
         title: "Connected!",
         description: `Workspace is now ready.`,
       });
+      return true;
     } catch (err) {
       updateWorkspaceStatus(pendingWorkspaceId, "failed");
       toast({ title: "Connection Failed", description: err.message });
+      return false;
     } finally {
       setPendingWorkspaceId(null);
     }

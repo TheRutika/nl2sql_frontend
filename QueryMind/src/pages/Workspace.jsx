@@ -12,13 +12,21 @@ import { toast } from "@/hooks/use-toast";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 
-// Dummy async function to simulate DB connection
-const connectToDB = async (config) => {
-  return new Promise((resolve, reject) => {
-    setTimeout(() => {
-      Math.random() < 0.9 ? resolve(true) : reject(new Error("Failed to connect"));
-    }, 1000);
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
+
+// Calls the local Express API to connect and extract schema.
+const connectToDB = async (workspaceId, config) => {
+  const res = await fetch(`${API_BASE}/api/workspaces/connect`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workspaceId, ...config }),
   });
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(data?.error || "Failed to connect database");
+  }
+  return data;
 };
 
 export default function Workspace() {
@@ -50,18 +58,24 @@ export default function Workspace() {
     updateWorkspaceStatus(currentWorkspace.id, "pending");
 
     try {
-      await connectToDB(config);
+      const connected = await connectToDB(currentWorkspace.id, config);
+      const { password, ...safeConfig } = config;
 
       // Update workspace to connected
-      updateWorkspaceStatus(currentWorkspace.id, "connected", { dbConfig: config });
+      updateWorkspaceStatus(currentWorkspace.id, "connected", {
+        dbConfig: safeConfig,
+        schemaPreview: connected?.schemaPreview || "",
+      });
 
       toast({
         title: "Connected!",
         description: `${currentWorkspace.name} is now ready.`,
       });
+      return true;
     } catch (err) {
       updateWorkspaceStatus(currentWorkspace.id, "failed");
       toast({ title: "Connection Failed", description: err.message });
+      return false;
     }
   };
 

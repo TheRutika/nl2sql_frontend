@@ -20,9 +20,17 @@ export function DatabaseConnectionModal({ open, onClose, onConnect }) {
   const [loading, setLoading] = useState(false);
 
   const handleConnect = async () => {
-    if (!host || !username || !database) {
-      toast({ title: "Please fill in all required fields." });
-      return;
+    // SQLite only needs the file path (we accept it via `database`, and fall back to `host`).
+    if (type === "sqlite") {
+      if (!database && !host) {
+        toast({ title: "Please provide the SQLite database file path." });
+        return;
+      }
+    } else {
+      if (!host || !username || !database) {
+        toast({ title: "Please fill in all required fields." });
+        return;
+      }
     }
     setLoading(true);
     try {

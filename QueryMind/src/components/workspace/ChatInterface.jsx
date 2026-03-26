@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Send } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext.jsx";
+import { toast } from "@/hooks/use-toast";
 
 export function ChatInterface({ initialQuery }) {
   const { currentWorkspace, addHistory } = useWorkspace();
@@ -22,25 +23,46 @@ export function ChatInterface({ initialQuery }) {
       .replace(/,/g, ",\n");
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     if (!query.trim()) return;
+    if (!currentWorkspace) {
+      toast({ title: "No workspace selected" });
+      return;
+    }
+
+    const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
 
     setIsGenerating(true);
+    setResults([]);
 
-    // Simulate AI generating SQL
-    setTimeout(() => {
-      const mockSQL = `SELECT * FROM users WHERE name LIKE '%${query}%'`;
-      const mockResults = [
-        { id: 1, name: "Alice", last_login: "2023-03-15" },
-        { id: 2, name: "Bob", last_login: "2023-02-20" },
-      ];
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/workspaces/${currentWorkspace.id}/generate-sql`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: query }),
+        }
+      );
 
-      setGeneratedSQL(mockSQL);
-      setEditedSQL(mockSQL);
-      setResults(mockResults);
-      addHistory(query, mockSQL); // record to history
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to generate SQL");
+      }
+
+      const sql = data?.sql;
+      if (!sql) {
+        throw new Error("AI service returned empty SQL");
+      }
+
+      setGeneratedSQL(sql);
+      setEditedSQL(sql);
+      addHistory(query, sql); // record to history
+    } catch (err) {
+      toast({ title: "SQL generation failed", description: err.message });
+    } finally {
       setIsGenerating(false);
-    }, 1000);
+    }
   };
 
   useEffect(() => {
