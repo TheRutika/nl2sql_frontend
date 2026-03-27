@@ -3,24 +3,47 @@ import { useEffect } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Send } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Send, Copy, Check } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext.jsx";
 import { toast } from "@/hooks/use-toast";
+import { useAuth } from "@/context/AuthContext";
 
 export function ChatInterface({ initialQuery }) {
   const { currentWorkspace, addHistory } = useWorkspace();
+  const { authenticatedFetch } = useAuth();
   const [query, setQuery] = useState("");
   const [generatedSQL, setGeneratedSQL] = useState("");
   const [results, setResults] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editedSQL, setEditedSQL] = useState("");
+  const [copiedSQL, setCopiedSQL] = useState("");
 
 
   const formatSQL = (sql) => {
     return sql
       .replace(/\b(FROM|WHERE|SELECT|AND|OR|ORDER BY|GROUP BY|LIMIT|INSERT INTO|VALUES|UPDATE|SET|DELETE)\b/gi, "\n$1")
       .replace(/,/g, ",\n");
+  };
+
+  const handleCopySQL = async (sqlToCopy) => {
+    try {
+      await navigator.clipboard.writeText(sqlToCopy);
+      setCopiedSQL(sqlToCopy);
+      toast({
+        title: "SQL Copied!",
+        description: "SQL query copied to clipboard successfully.",
+      });
+      // Reset copied state after 2 seconds
+      setTimeout(() => setCopiedSQL(""), 2000);
+    } catch (err) {
+      toast({
+        title: "Copy Failed",
+        description: "Failed to copy SQL to clipboard.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleGenerate = async () => {
@@ -36,11 +59,10 @@ export function ChatInterface({ initialQuery }) {
     setResults([]);
 
     try {
-      const res = await fetch(
+      const res = await authenticatedFetch(
         `${API_BASE}/api/workspaces/${currentWorkspace.id}/generate-sql`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question: query }),
         }
       );
@@ -74,6 +96,24 @@ export function ChatInterface({ initialQuery }) {
 }, [initialQuery]);
 
 
+  // Loading skeleton component
+  const SQLLoadingSkeleton = () => (
+    <Card className="glass-strong p-4 flex flex-col gap-4">
+      <div className="flex justify-between items-center">
+        <h3 className="font-semibold text-white text-lg">Generating SQL...</h3>
+        <div className="flex gap-2">
+          <Skeleton className="h-8 w-16" />
+          <Skeleton className="h-8 w-16" />
+        </div>
+      </div>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-1/2" />
+      </div>
+    </Card>
+  );
+
   return (
     <div className="flex-1 flex flex-col gap-6 p-6">
       {/* Query Input */}
@@ -90,12 +130,34 @@ export function ChatInterface({ initialQuery }) {
       </Card>
 
       {/* Generated SQL and Results */}
-       {generatedSQL && (
+      {isGenerating ? (
+        <SQLLoadingSkeleton />
+      ) : generatedSQL ? (
   <Card className="glass-strong p-4 flex flex-col gap-4">
     <div className="flex justify-between items-center">
       <h3 className="font-semibold text-white text-lg">Generated SQL</h3>
 
       <div className="flex gap-2">
+        {/* Copy Button */}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => handleCopySQL(isEditing ? editedSQL : generatedSQL)}
+          className="flex items-center gap-1"
+        >
+          {copiedSQL === (isEditing ? editedSQL : generatedSQL) ? (
+            <>
+              <Check className="h-3 w-3" />
+              Copied!
+            </>
+          ) : (
+            <>
+              <Copy className="h-3 w-3" />
+              Copy
+            </>
+          )}
+        </Button>
+
         {!isEditing ? (
           <Button
             size="sm"
@@ -171,8 +233,7 @@ export function ChatInterface({ initialQuery }) {
       </div>
     )}
   </Card>
-  )}
-
+      ) : null}
     </div>
   );
 }

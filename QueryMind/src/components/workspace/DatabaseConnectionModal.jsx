@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,123 +9,195 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/use-toast";
+import { useWorkspace } from "@/context/WorkspaceContext";
 
 export function DatabaseConnectionModal({ open, onClose, onConnect }) {
-  const [type, setType] = useState("mysql");
-  const [host, setHost] = useState("");
+  const [dbType, setDbType] = useState("postgresql");
+  const [host, setHost] = useState("localhost");
+  const [port, setPort] = useState("5432");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [database, setDatabase] = useState("");
   const [loading, setLoading] = useState(false);
+  const { testConnection } = useWorkspace();
 
-  const handleConnect = async () => {
-    // SQLite only needs the file path (we accept it via `database`, and fall back to `host`).
-    if (type === "sqlite") {
-      if (!database && !host) {
-        toast({ title: "Please provide the SQLite database file path." });
-        return;
-      }
-    } else {
-      if (!host || !username || !database) {
-        toast({ title: "Please fill in all required fields." });
-        return;
-      }
+  const handleTestConnection = async () => {
+    if (!host || !database) {
+      toast({ title: "Please fill in all required fields." });
+      return;
     }
+
+    if (dbType !== "sqlite" && !username) {
+      toast({ title: "Username is required for this database type." });
+      return;
+    }
+
     setLoading(true);
     try {
-      const success = await onConnect({
-        type,
+      const connectionConfig = {
         host,
+        port: port ? parseInt(port) : undefined,
+        database,
         username,
         password,
-        database,
-      });
-      if (success) {
-        toast({
-          title: "Database Connected",
-          description: `Connected to ${type.toUpperCase()} successfully.`,
-        });
-        onClose();
+      };
+
+      // For SQLite, we only need the database path
+      if (dbType === "sqlite") {
+        connectionConfig.dbPath = database;
+        delete connectionConfig.host;
+        delete connectionConfig.port;
+        delete connectionConfig.username;
+        delete connectionConfig.password;
       }
-    } catch (err) {
+
+      const result = await testConnection(dbType, connectionConfig);
+      
+      if (result.success) {
+        toast({
+          title: "Connection Successful",
+          description: `Successfully connected to ${dbType.toUpperCase()} database.`,
+        });
+        
+        // Call onConnect with the connection details
+        if (onConnect) {
+          await onConnect({
+            dbType,
+            connectionConfig,
+          });
+        }
+        
+        onClose();
+      } else {
+        toast({
+          title: "Connection Failed",
+          description: result.error || "Failed to connect to database.",
+          variant: "destructive",
+        });
+      }
+    } catch (error) {
       toast({
-        title: "Connection Failed",
-        description: err.message || "Unable to connect.",
+        title: "Connection Error",
+        description: error.message,
+        variant: "destructive",
       });
     } finally {
       setLoading(false);
     }
   };
 
+  const handlePortChange = (value) => {
+    if (value === "") {
+      setPort("");
+      return;
+    }
+    
+    const num = parseInt(value);
+    if (!isNaN(num) && num > 0 && num <= 65535) {
+      setPort(value);
+    }
+  };
+
   return (
-    <div>
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md glass-card">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Connect Database</DialogTitle>
+          <DialogTitle>Connect to Database</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3 py-4">
-          <div>
-            <Label>Database Type</Label>
-            <select
-              value={type}
-              onChange={(e) => setType(e.target.value)}
-              className="w-full mt-1 rounded-md border border-gray-700 bg-gray-800 text-white px-2 py-1"
-            >
-              <option value="mysql">MySQL</option>
-              <option value="postgresql">PostgreSQL</option>
-              <option value="sqlite">SQLite</option>
-              <option value="mongodb">MongoDB</option>
-            </select>
+        
+        <div className="space-y-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="dbType">Database Type</Label>
+            <Select value={dbType} onValueChange={setDbType}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select database type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="postgresql">PostgreSQL</SelectItem>
+                <SelectItem value="mysql">MySQL</SelectItem>
+                <SelectItem value="sqlite">SQLite</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
-          <div>
-            <Label>Host</Label>
-            <Input
-              value={host}
-              onChange={(e) => setHost(e.target.value)}
-              placeholder="localhost"
-            />
-          </div>
-          <div>
-            <Label>Username</Label>
-            <Input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="root"
-            />
-          </div>
-          <div>
-            <Label>Password</Label>
-            <Input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••"
-            />
-          </div>
-          <div>
-            <Label>Database Name</Label>
-            <Input
-              value={database}
-              onChange={(e) => setDatabase(e.target.value)}
-              placeholder="example_db"
-            />
-          </div>
+          {dbType === "sqlite" ? (
+            <div className="space-y-2">
+              <Label htmlFor="database">Database File Path</Label>
+              <Input
+                id="database"
+                placeholder="/path/to/database.db"
+                value={database}
+                onChange={(e) => setDatabase(e.target.value)}
+              />
+            </div>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="host">Host</Label>
+                <Input
+                  id="host"
+                  placeholder="localhost"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="port">Port (Optional)</Label>
+                <Input
+                  id="port"
+                  type="number"
+                  placeholder={dbType === "postgresql" ? "5432" : dbType === "mysql" ? "3306" : ""}
+                  value={port}
+                  onChange={(e) => handlePortChange(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="database">Database Name</Label>
+                <Input
+                  id="database"
+                  placeholder="database_name"
+                  value={database}
+                  onChange={(e) => setDatabase(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="username">Username</Label>
+                <Input
+                  id="username"
+                  placeholder="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  placeholder="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+            </>
+          )}
         </div>
+
         <DialogFooter>
-          <Button
-            disabled={loading}
-            onClick={handleConnect}
-            className="bg-primary hover:bg-primary/90"
-          >
-            {loading ? "Connecting..." : "Connect"}
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={handleTestConnection} disabled={loading}>
+            {loading ? "Testing..." : "Test Connection"}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-     </div>
   );
-   
 }

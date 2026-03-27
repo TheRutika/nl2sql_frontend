@@ -20,17 +20,9 @@ export default function WorkspaceModal({ open, onClose, onWorkspaceCreated }) {
       return;
     }
 
-    const newWorkspace = {
-      id: Date.now(), // unique ID
-      name: workspaceName.trim(),
-      status: "pending", // pending until DB connected
-    };
-
-    onWorkspaceCreated(newWorkspace);
-
-    toast({
-      title: "Workspace created",
-      description: `${workspaceName} created successfully.`,
+    // Pass workspace name to parent - workspace will be created after DB connection
+    onWorkspaceCreated({ 
+      name: workspaceName.trim() 
     });
 
     setWorkspaceName("");

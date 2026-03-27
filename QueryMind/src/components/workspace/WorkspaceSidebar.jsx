@@ -4,7 +4,7 @@ import { Trash2 } from "lucide-react";
 import { Sidebar } from "@/components/ui/sidebar";
 import { Settings, LogOut, User } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { getCurrentUser} from "@/lib/auth"; // adjust if needed
+import { useAuth } from "@/context/AuthContext";
 
 
 
@@ -14,6 +14,9 @@ import {
   CheckCircle,
   XCircle,
   Clock,
+  RefreshCw,
+  Plug,
+  Unplug
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { useWorkspace } from "@/context/WorkspaceContext.jsx";
@@ -22,85 +25,163 @@ import { DatabaseConnectionModal } from "@/components/workspace/DatabaseConnecti
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
 
-// Calls the local Express API to connect and extract schema.
-const connectToDB = async (workspaceId, config) => {
-  const res = await fetch(`${API_BASE}/api/workspaces/connect`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ workspaceId, ...config }),
-  });
-
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(data?.error || "Failed to connect database");
-  }
-  return data;
-};
-
 export default function WorkspaceSidebar({selectedQuery, onSelectQuery }) {
   const navigate = useNavigate();
-  const user = getCurrentUser();
+  const { user, logout, authenticatedFetch } = useAuth();
 
   const {
     workspaces,
     currentWorkspace,
     setCurrentWorkspace,
-    addWorkspace,
-    updateWorkspaceStatus,
+    createWorkspace,
     deleteWorkspace,
+    updateWorkspaceStatus,
+    toggleConnection,
     history 
   } = useWorkspace();
 
   const [workspaceModalOpen, setWorkspaceModalOpen] = useState(false);
   const [dbModalOpen, setDbModalOpen] = useState(false);
-  const [pendingWorkspaceId, setPendingWorkspaceId] = useState(null);
+  const [refreshingWorkspaceId, setRefreshingWorkspaceId] = useState(null);
 
-  // Workspace created
-  const handleWorkspaceCreated = (newWorkspace) => {
-    addWorkspace(newWorkspace);
-    setPendingWorkspaceId(newWorkspace.id);
-    setDbModalOpen(true);
-  };
-
-  // DB connected
-  const handleDbConnected = async (config) => {
-    if (!pendingWorkspaceId) return;
-
-    setDbModalOpen(false);
-    updateWorkspaceStatus(pendingWorkspaceId, "pending"); // show pending while connecting
-
+  const handleWorkspaceCreated = async (workspaceData) => {
     try {
-      const connected = await connectToDB(pendingWorkspaceId, config);
-      const { password, ...safeConfig } = config;
-
-      updateWorkspaceStatus(pendingWorkspaceId, "connected", { dbConfig: safeConfig, schemaPreview: connected?.schemaPreview || "" });
-      toast({
-        title: "Connected!",
-        description: `Workspace is now ready.`,
+      const result = await createWorkspace({
+        name: workspaceData.name,
+        dbType: null, // No database initially
+        connectionConfig: null,
       });
-      return true;
-    } catch (err) {
-      updateWorkspaceStatus(pendingWorkspaceId, "failed");
-      toast({ title: "Connection Failed", description: err.message });
-      return false;
-    } finally {
-      setPendingWorkspaceId(null);
+
+      if (result.success) {
+        toast({
+          title: "Workspace created successfully",
+          description: `${workspaceData.name} is ready! You can connect a database when needed.`,
+        });
+      }
+    } catch (error) {
+      toast({
+        title: "Failed to create workspace",
+        description: error.message,
+        variant: "destructive",
+      });
     }
   };
 
   const getStatusIcon = (status) => {
     if (status === "connected") return <CheckCircle className="h-4 w-4 text-green-500" />;
     if (status === "failed") return <XCircle className="h-4 w-4 text-red-500" />;
-    return <Clock className="h-4 w-4 text-yellow-500" />;
+    if (status === "pending") return <RefreshCw className="h-4 w-4 text-yellow-500 animate-spin" />;
+    return <Clock className="h-4 w-4 text-gray-500" />;
+  };
+
+  const getStatusText = (status) => {
+    if (status === "connected") return "Connected";
+    if (status === "failed") return "Connection Failed";
+    if (status === "pending") return "Connecting...";
+    return "Not Connected";
   };
 
   const handleLogout = () => {
-  localStorage.removeItem("user"); // or token
-  toast({
-    title: "Logged out successfully",
-  });
-  navigate("/auth");
-};
+    logout();
+    toast({
+      title: "Logged out successfully",
+    });
+    navigate("/auth");
+  };
+
+  // Database connection handler
+  const handleDbConnected = async (config) => {
+    if (!currentWorkspace) {
+      console.log("No current workspace selected");
+      return;
+    }
+
+    setDbModalOpen(false);
+    updateWorkspaceStatus(currentWorkspace.id, 'pending');
+
+    try {
+      const response = await authenticatedFetch(
+        `${API_BASE}/api/workspaces/${currentWorkspace.id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            dbType: config.dbType,
+            connectionConfig: config.connectionConfig,
+          }),
+        }
+      );
+
+      if (response.ok) {
+        updateWorkspaceStatus(currentWorkspace.id, 'connected', {
+          lastSchemaRefresh: new Date().toISOString(),
+          // Keep UI in sync without full page reload.
+          db_type: config.dbType,
+        });
+        
+        toast({
+          title: "Database connected successfully",
+          description: `Connected to ${config.dbType.toUpperCase()} database!`,
+        });
+        
+      } else {
+        const error = await response.json();
+        throw new Error(error.error || "Failed to connect database");
+      }
+    } catch (error) {
+      console.error("Failed to connect database:", error);
+      updateWorkspaceStatus(currentWorkspace.id, 'failed', { 
+        lastError: error.message 
+      });
+      toast({
+        title: "Failed to connect database",
+        description: error.message,
+        variant: "destructive",
+      });
+    }
+  };
+
+  // Schema refresh function
+  const handleRefreshSchema = async (workspaceId) => {
+    if (!workspaceId) return;
+    
+    setRefreshingWorkspaceId(workspaceId);
+    updateWorkspaceStatus(workspaceId, 'pending');
+    
+    try {
+      const response = await authenticatedFetch(
+        `${API_BASE}/api/workspaces/${workspaceId}/refresh-schema`,
+        { method: "POST" }
+      );
+
+      const data = await response.json();
+      
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to refresh schema");
+      }
+
+      updateWorkspaceStatus(workspaceId, 'connected', { 
+        lastSchemaRefresh: new Date().toISOString(),
+        tableCount: data.tableCount 
+      });
+
+      toast({
+        title: "Schema Refreshed!",
+        description: `Updated ${data.tableCount} tables${data.chromaUpdated ? " and ChromaDB" : ""}`,
+      });
+    } catch (error) {
+      console.error("Schema refresh error:", error);
+      updateWorkspaceStatus(workspaceId, 'failed', { 
+        lastError: error.message 
+      });
+      toast({
+        title: "Refresh Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    } finally {
+      setRefreshingWorkspaceId(null);
+    }
+  };
 
 
 return (
@@ -128,33 +209,94 @@ return (
           <h3 className="text-xs uppercase text-gray-400 mb-2">Workspaces</h3>
           <div className="space-y-1">
             {workspaces.map((ws) => (
-              <div key={ws.id} className="flex items-center justify-between group">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={`flex-1 justify-start ${
-                    currentWorkspace?.id === ws.id ? "bg-purple-600/20" : ""
-                  }`}
-                  onClick={() => setCurrentWorkspace(ws)}
-                >
-                  <div className="flex items-center gap-2">
-                    {getStatusIcon(ws.status)}
-                    {ws.name}
-                  </div>
-                </Button>
+              <div key={ws.id} className="flex flex-col mb-1 last:mb-0">
+                <div className="flex items-center justify-between group">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={`flex-1 justify-start ${
+                      currentWorkspace?.id === ws.id ? "bg-purple-600/20" : ""
+                    }`}
+                    onClick={() => setCurrentWorkspace(ws)}
+                  >
+                    <div className="flex items-center gap-2 flex-1 overflow-hidden">
+                      {getStatusIcon(ws.status)}
+                      <div className="flex-1 text-left overflow-hidden">
+                        <div className="text-sm font-medium truncate">{ws.name}</div>
+                        <div className="text-xs text-gray-400 truncate">{getStatusText(ws.status)}</div>
+                      </div>
+                    </div>
+                  </Button>
 
-                <Trash2
-                  className="h-4 w-4 text-gray-500 hover:text-red-500 cursor-pointer opacity-0 group-hover:opacity-100 transition"
-                  onClick={() => {
-                    if (confirm(`Delete workspace "${ws.name}"?`)) {
-                      deleteWorkspace(ws.id);
-                      toast({
-                        title: "Workspace Deleted",
-                        description: `${ws.name} has been removed.`,
-                      });
-                    }
-                  }}
-                />
+                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition pl-1 pr-2">
+                    {/* Delete button */}
+                    <Trash2
+                      className="h-4 w-4 text-gray-500 hover:text-red-500 cursor-pointer"
+                      onClick={() => {
+                        if (confirm(`Delete workspace "${ws.name}"?`)) {
+                          deleteWorkspace(ws.id);
+                          toast({
+                            title: "Workspace Deleted",
+                            description: `${ws.name} has been removed.`,
+                          });
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Database folder view */}
+                {ws.db_type && ws.db_type !== 'none' && (
+                  <div className="pl-6 mt-[2px] mb-[4px] flex items-center justify-between group/db">
+                    <div className="flex items-center gap-2 text-xs text-gray-300 overflow-hidden">
+                      <div className="w-px h-3 bg-gray-600 ml-1"></div>
+                      <div className="w-2 h-px bg-gray-600"></div>
+                      <Database className={`h-3 w-3 shrink-0 ${ws.is_active ? 'text-blue-400' : 'text-gray-500'}`} />
+                      <span className={`truncate ${!ws.is_active ? 'opacity-50 line-through' : ''}`}>
+                        {ws.db_name || ws.db_type}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 opacity-0 group-hover/db:opacity-100 transition pr-2">
+                      {/* Connect / Disconnect Toggle */}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 w-6 p-0 hover:bg-white/10"
+                        title={ws.is_active ? "Disconnect Database" : "Connect Database"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleConnection(ws.id, !ws.is_active);
+                        }}
+                      >
+                        {ws.is_active ? (
+                          <Unplug className="h-3 w-3 text-red-400 cursor-pointer" />
+                        ) : (
+                          <Plug className="h-3 w-3 text-green-400 cursor-pointer" />
+                        )}
+                      </Button>
+
+                      {/* Refresh schema - only available if active */}
+                      {ws.is_active && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 w-6 p-0 hover:bg-white/10 cursor-pointer"
+                          title="Refresh Schema"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRefreshSchema(ws.id);
+                          }}
+                          disabled={refreshingWorkspaceId === ws.id}
+                        >
+                          <RefreshCw 
+                            className={`h-3 w-3 text-blue-400 ${refreshingWorkspaceId === ws.id ? 'animate-spin' : ''}`} 
+                          />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
 
@@ -166,6 +308,17 @@ return (
             >
               <PlusCircle className="h-4 w-4 mr-2" /> Create Workspace
             </Button>
+
+            {currentWorkspace && (!currentWorkspace.db_type || currentWorkspace.db_type === 'none') && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start mt-1"
+                onClick={() => setDbModalOpen(true)}
+              >
+                <Database className="h-4 w-4 mr-2" /> Connect Database
+              </Button>
+            )}
           </div>
         </div>
 
@@ -204,7 +357,7 @@ return (
         <div className="flex items-center gap-2 text-sm text-gray-300">
           <User className="h-4 w-4" />
           <span className="truncate">
-            {user?.name || "User"}
+            {user?.username || user?.name || "User"}
           </span>
         </div>
 

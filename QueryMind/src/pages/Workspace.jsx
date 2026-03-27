@@ -1,83 +1,73 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import WorkspaceSidebar from "@/components/workspace/WorkspaceSidebar";
 import { ChatInterface } from "@/components/workspace/ChatInterface";
-import { getCurrentUser } from "@/lib/auth";
 import { DatabaseConnectionModal } from "@/components/workspace/DatabaseConnectionModal.jsx";
 import { Button } from "@/components/ui/button";
 import { useWorkspace } from "@/context/WorkspaceContext.jsx";
 import { toast } from "@/hooks/use-toast";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { useAuth } from "@/context/AuthContext";
 
 
 const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
 
-// Calls the local Express API to connect and extract schema.
-const connectToDB = async (workspaceId, config) => {
-  const res = await fetch(`${API_BASE}/api/workspaces/connect`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ workspaceId, ...config }),
-  });
-
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(data?.error || "Failed to connect database");
-  }
-  return data;
-};
-
 export default function Workspace() {
-  const navigate = useNavigate();
-  const [user, setUser] = useState(getCurrentUser());
-  // const [history, setHistory] = useState([]);
   const [selectedQuery, setSelectedQuery] = useState(null);
   const [dbModalOpen, setDbModalOpen] = useState(false);
 
   const { currentWorkspace, updateWorkspaceStatus } = useWorkspace();
 
-  useEffect(() => {
-    if (!user) navigate("/auth");
-  }, [user, navigate]);
+  const { authenticatedFetch } = useAuth();
 
-  if (!user) return null;
-
-  // Add query to history
-  // const handleAddToHistory = ({ english, sql, db }) => {
-  //   setHistory((prev) => [{ id: Date.now(), english, sql, db }, ...prev]);
-  // };
-
-  // Called when user clicks "Connect Database"
+  // Database connection handler
   const handleDbConnected = async (config) => {
     if (!currentWorkspace) return;
 
     setDbModalOpen(false);
-    // Show pending status while connecting
     updateWorkspaceStatus(currentWorkspace.id, "pending");
 
     try {
-      const connected = await connectToDB(currentWorkspace.id, config);
-      const { password, ...safeConfig } = config;
+      const response = await authenticatedFetch(
+        `${API_BASE}/api/workspaces/${currentWorkspace.id}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            dbType: config.dbType,
+            connectionConfig: config.connectionConfig,
+          }),
+        }
+      );
 
-      // Update workspace to connected
-      updateWorkspaceStatus(currentWorkspace.id, "connected", {
-        dbConfig: safeConfig,
-        schemaPreview: connected?.schemaPreview || "",
-      });
-
-      toast({
-        title: "Connected!",
-        description: `${currentWorkspace.name} is now ready.`,
-      });
-      return true;
+      if (response.ok) {
+        updateWorkspaceStatus(currentWorkspace.id, "connected", {
+          lastSchemaRefresh: new Date().toISOString(),
+          // Keep UI in sync without full page reload.
+          db_type: config.dbType,
+        });
+        
+        toast({
+          title: "Database connected successfully",
+          description: `Connected to ${config.dbType.toUpperCase()} database!`,
+        });
+        
+      } else {
+        const error = await response.json();
+        throw new Error(error.error || "Failed to connect database");
+      }
     } catch (err) {
       updateWorkspaceStatus(currentWorkspace.id, "failed");
-      toast({ title: "Connection Failed", description: err.message });
-      return false;
+      toast({ 
+        title: "Connection Failed", 
+        description: err.message,
+        variant: "destructive"
+      });
     }
   };
+
+  // Check if workspace has a successful database connection
+  const hasValidConnection = currentWorkspace && currentWorkspace.db_type && currentWorkspace.db_type !== "none";
 
   return (
     <SidebarProvider>
@@ -95,21 +85,27 @@ export default function Workspace() {
             </div>
           </motion.header>
 
-
           <main className="flex-1 overflow-hidden p-4">
-            {currentWorkspace?.status === "connected" ? (
-              <ChatInterface
-                initialQuery={selectedQuery}
-              />
+            {currentWorkspace ? (
+              hasValidConnection ? (
+                <ChatInterface
+                  initialQuery={selectedQuery}
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center h-full space-y-3 text-gray-400">
+                  <p>Workspace not connected to a database</p>
+                  <Button
+                    onClick={() => setDbModalOpen(true)}
+                    className="bg-primary hover:bg-primary/90"
+                  >
+                    Connect Database
+                  </Button>
+                </div>
+              )
             ) : (
               <div className="flex flex-col items-center justify-center h-full space-y-3 text-gray-400">
-                <p>Workspace not connected to a database</p>
-                <Button
-                  onClick={() => setDbModalOpen(true)}
-                  className="bg-primary hover:bg-primary/90"
-                >
-                  Connect Database
-                </Button>
+                <p>Select or create a workspace to get started</p>
+                <p className="text-sm">Use the sidebar to manage your workspaces</p>
               </div>
             )}
           </main>
